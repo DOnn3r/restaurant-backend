@@ -28,6 +28,8 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant}
       APP_TIMEZONE: ${APP_TIMEZONE:-Indian/Antananarivo}
+      TAX_RATE: ${TAX_RATE:-0}
+      MONEY_SCALE: ${MONEY_SCALE:-0}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
 

@@ -54,13 +54,27 @@ public final class Dto {
     public record OrderRequest(@NotEmpty @Valid List<OrderItemRequest> items) {}
     public record OrderItemView(Long id, Long dishId, String dishName, BigDecimal unitPrice, int quantity,
                                 String note, OrderItem.Status status, Instant createdAt, BigDecimal lineTotal) {}
+    public record PaymentView(CustomerOrder.Payment method, BigDecimal amount) {}
     public record OrderView(Long id, Long tableId, String tableLabel, String serverName,
                             CustomerOrder.Status status, Instant createdAt, Instant paidAt,
-                            CustomerOrder.Payment paymentMethod, List<OrderItemView> items, BigDecimal total) {}
+                            List<OrderItemView> items, BigDecimal total,
+                            BigDecimal discountAmount, String discountReason, BigDecimal netTotal,
+                            BigDecimal taxRate, BigDecimal taxAmount, BigDecimal tipAmount,
+                            List<PaymentView> payments) {}
     public record BillLine(String name, BigDecimal unitPrice, int quantity, BigDecimal total) {}
     public record BillView(Long orderId, String tableLabel, String serverName, Instant createdAt,
-                           List<BillLine> lines, BigDecimal total, long unservedCount) {}
-    public record PayRequest(@NotNull CustomerOrder.Payment method) {}
+                           List<BillLine> lines, BigDecimal total, long unservedCount,
+                           BigDecimal taxRate, int moneyScale) {}
+    public enum DiscountType { PERCENT, AMOUNT }
+    public record DiscountRequest(@NotNull DiscountType type,
+                                  @NotNull @DecimalMin("0.00") @Digits(integer = 8, fraction = 2) BigDecimal value,
+                                  @Size(max = 120) String reason) {}
+    public record PaymentLine(@NotNull CustomerOrder.Payment method,
+                              @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) BigDecimal amount) {}
+    /** Encaissement : remise et pourboire facultatifs ; les paiements doivent totaliser (total net + pourboire). */
+    public record PayRequest(@Valid DiscountRequest discount,
+                             @DecimalMin("0.00") @Digits(integer = 8, fraction = 2) BigDecimal tip,
+                             List<@Valid PaymentLine> payments) {}
     public record StatusRequest(@NotNull OrderItem.Status status) {}
 
     // ---- Cuisine
@@ -82,6 +96,7 @@ public final class Dto {
     public record PaymentStat(CustomerOrder.Payment method, BigDecimal amount) {}
     public record CategoryStat(String category, BigDecimal amount) {}
     public record Stats(BigDecimal revenue, BigDecimal expenses, BigDecimal profit, long orders,
-                        BigDecimal averageTicket, List<DayStat> days, List<DishStat> topDishes,
+                        BigDecimal averageTicket, BigDecimal discounts, BigDecimal tips, BigDecimal tax,
+                        List<DayStat> days, List<DishStat> topDishes,
                         List<PaymentStat> payments, List<CategoryStat> expensesByCategory) {}
 }

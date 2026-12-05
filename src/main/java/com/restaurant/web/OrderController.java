@@ -53,7 +53,7 @@ public class OrderController {
     @PostMapping("/{id}/pay")
     @PreAuthorize("hasAnyRole('SERVEUR','ADMIN')")
     public OrderView pay(@PathVariable Long id, @Valid @RequestBody PayRequest req) {
-        return service.pay(id, req.method());
+        return service.pay(id, req);
     }
 
     @PostMapping("/{id}/cancel")

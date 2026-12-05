@@ -30,7 +30,10 @@ public class StatsService {
     @Value("${app.timezone}")
     private String timezone;
 
-    /** Chiffre d'affaires = commandes encaissées ; bénéfice = chiffre d'affaires - dépenses saisies. */
+    /**
+     * Chiffre d'affaires = commandes encaissées après remise (hors pourboire) ; bénéfice = chiffre d'affaires - dépenses.
+     * Les encaissements par mode de paiement incluent les pourboires (c'est l'argent réellement reçu).
+     */
     public Stats compute(LocalDate from, LocalDate to) {
         if (to.isBefore(from)) throw Http.bad("La date de fin précède la date de début");
         if (ChronoUnit.DAYS.between(from, to) > 366) throw Http.bad("Période limitée à 366 jours");
@@ -51,16 +54,22 @@ public class StatsService {
         }
 
         BigDecimal revenue = BigDecimal.ZERO;
+        BigDecimal discounts = BigDecimal.ZERO;
+        BigDecimal tips = BigDecimal.ZERO;
+        BigDecimal tax = BigDecimal.ZERO;
         Map<String, Long> dishQty = new HashMap<>();
         Map<String, BigDecimal> dishRev = new HashMap<>();
         Map<CustomerOrder.Payment, BigDecimal> byPayment = new EnumMap<>(CustomerOrder.Payment.class);
 
         for (CustomerOrder o : paid) {
-            BigDecimal total = o.total();
+            BigDecimal total = o.netTotal();
             revenue = revenue.add(total);
+            discounts = discounts.add(o.getDiscountAmount());
+            tips = tips.add(o.getTipAmount());
+            tax = tax.add(o.getTaxAmount());
             LocalDate day = o.getPaidAt().atZone(zone).toLocalDate();
             revByDay.merge(day, total, BigDecimal::add);
-            if (o.getPaymentMethod() != null) byPayment.merge(o.getPaymentMethod(), total, BigDecimal::add);
+            o.getPayments().forEach(p -> byPayment.merge(p.getMethod(), p.getAmount(), BigDecimal::add));
             o.getItems().forEach(i -> {
                 dishQty.merge(i.getDishName(), (long) i.getQuantity(), Long::sum);
                 dishRev.merge(i.getDishName(), i.lineTotal(), BigDecimal::add);
@@ -92,6 +101,6 @@ public class StatsService {
                 : revenue.divide(BigDecimal.valueOf(paid.size()), 2, RoundingMode.HALF_UP);
 
         return new Stats(revenue, totalExpenses, revenue.subtract(totalExpenses), paid.size(), avg,
-                days, top, payments, cats);
+                discounts, tips, tax, days, top, payments, cats);
     }
 }

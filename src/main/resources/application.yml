@@ -26,6 +26,9 @@ spring:
 
 app:
   timezone: ${APP_TIMEZONE:Indian/Antananarivo}
+  # TVA en % incluse dans les prix de la carte (0 = désactivée) et nombre de décimales des montants (0 = Ariary)
+  tax-rate: ${TAX_RATE:0}
+  money-scale: ${MONEY_SCALE:0}
   jwt:
     secret: ${JWT_SECRET:change-me-change-me-change-me-change-me-0123}
     expiration-hours: ${JWT_EXPIRATION_HOURS:12}

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -32,6 +33,20 @@ public class OrderService {
     @org.springframework.beans.factory.annotation.Value("${app.timezone}")
     private String timezone;
 
+    /** Taux de TVA en % (0 = TVA désactivée). Les prix de la carte sont TTC. */
+    @org.springframework.beans.factory.annotation.Value("${app.tax-rate:0}")
+    private BigDecimal taxRate;
+
+    /** Nombre de décimales des montants (0 pour l'Ariary, 2 pour l'euro). */
+    @org.springframework.beans.factory.annotation.Value("${app.money-scale:0}")
+    private int moneyScale;
+
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
+    private BigDecimal round(BigDecimal v) {
+        return v.setScale(moneyScale, RoundingMode.HALF_UP);
+    }
+
     // ---------- Mapping
 
     public static OrderItemView toItemView(OrderItem i) {
@@ -41,8 +56,11 @@ public class OrderService {
 
     public static OrderView toView(CustomerOrder o) {
         return new OrderView(o.getId(), o.getDiningTable().getId(), o.getDiningTable().getLabel(),
-                o.getServer().getFullName(), o.getStatus(), o.getCreatedAt(), o.getPaidAt(), o.getPaymentMethod(),
-                o.getItems().stream().map(OrderService::toItemView).toList(), o.total());
+                o.getServer().getFullName(), o.getStatus(), o.getCreatedAt(), o.getPaidAt(),
+                o.getItems().stream().map(OrderService::toItemView).toList(), o.total(),
+                o.getDiscountAmount(), o.getDiscountReason(), o.netTotal(),
+                o.getTaxRate(), o.getTaxAmount(), o.getTipAmount(),
+                o.getPayments().stream().map(p -> new PaymentView(p.getMethod(), p.getAmount())).toList());
     }
 
     private CustomerOrder load(Long id) {
@@ -160,15 +178,71 @@ public class OrderService {
                 .toList();
         long unserved = o.getItems().stream().filter(i -> i.getStatus() != OrderItem.Status.SERVED).count();
         return new BillView(o.getId(), o.getDiningTable().getLabel(), o.getServer().getFullName(),
-                o.getCreatedAt(), lines, o.total(), unserved);
+                o.getCreatedAt(), lines, o.total(), unserved, taxRate, moneyScale);
     }
 
-    public OrderView pay(Long orderId, CustomerOrder.Payment method) {
+    /**
+     * Encaisse une commande : remise (admin), pourboire, TVA incluse, puis un ou plusieurs paiements
+     * dont le total doit être exactement « total net + pourboire ».
+     */
+    public OrderView pay(Long orderId, PayRequest req) {
         CustomerOrder o = loadOpen(orderId);
         if (o.getItems().isEmpty()) throw Http.conflict("Commande vide");
+        BigDecimal subtotal = o.total();
+
+        // Remise
+        BigDecimal discount = BigDecimal.ZERO;
+        String reason = null;
+        DiscountRequest d = req.discount();
+        if (d != null && d.value().signum() > 0) {
+            if (current.get().getRole() != Role.ADMIN) throw Http.forbidden("Seul un admin peut accorder une remise");
+            if (d.type() == DiscountType.PERCENT) {
+                if (d.value().compareTo(HUNDRED) > 0) throw Http.bad("Une remise ne peut pas dépasser 100 %");
+                discount = round(subtotal.multiply(d.value()).divide(HUNDRED, 6, RoundingMode.HALF_UP));
+            } else {
+                discount = round(d.value());
+            }
+            if (discount.compareTo(subtotal) > 0) throw Http.bad("La remise dépasse le total de l'addition");
+            if (d.reason() != null && !d.reason().isBlank()) reason = d.reason().trim();
+        }
+        BigDecimal net = subtotal.subtract(discount);
+
+        // TVA incluse dans le total net (prix TTC)
+        BigDecimal tax = taxRate.signum() == 0 ? BigDecimal.ZERO
+                : round(net.multiply(taxRate).divide(HUNDRED.add(taxRate), 6, RoundingMode.HALF_UP));
+
+        // Pourboire
+        BigDecimal tip = req.tip() == null ? BigDecimal.ZERO : round(req.tip());
+        BigDecimal due = net.add(tip);
+
+        // Paiements : leur total doit être exactement le montant dû
+        List<PaymentLine> lines = req.payments() == null ? List.of() : req.payments();
+        BigDecimal paid = BigDecimal.ZERO;
+        List<OrderPayment> payments = new ArrayList<>();
+        for (PaymentLine l : lines) {
+            BigDecimal amount = round(l.amount());
+            if (amount.signum() <= 0) throw Http.bad("Chaque paiement doit être supérieur à zéro");
+            OrderPayment p = new OrderPayment();
+            p.setOrder(o);
+            p.setMethod(l.method());
+            p.setAmount(amount);
+            payments.add(p);
+            paid = paid.add(amount);
+        }
+        if (paid.compareTo(due) != 0) {
+            throw Http.conflict("Les paiements (" + paid.toPlainString() + ") ne correspondent pas au montant à régler ("
+                    + due.toPlainString() + ")");
+        }
+
+        o.setDiscountAmount(discount);
+        o.setDiscountReason(reason);
+        o.setTaxRate(taxRate);
+        o.setTaxAmount(tax);
+        o.setTipAmount(tip);
+        o.getPayments().clear();
+        o.getPayments().addAll(payments);
         o.setStatus(CustomerOrder.Status.PAID);
         o.setPaidAt(Instant.now());
-        o.setPaymentMethod(method);
         return toView(orders.saveAndFlush(o));
     }
 
