@@ -1,3 +1,9 @@
+# Déploiement de production : base PostgreSQL + backend Spring Boot + frontend (Nginx) + Caddy (HTTPS).
+# Seul Caddy est exposé sur Internet (ports 80 et 443). La base et le backend restent sur le réseau interne.
+# Ce fichier est à la racine du dossier backend (restaurant-bakend). Le dossier du frontend doit s'appeler « frontend »
+# et se trouver À CÔTÉ du dossier backend (../frontend). Autre emplacement : FRONTEND_DIR=/chemin dans .env.
+name: odelice
+
 services:
   db:
     image: postgres:16-alpine
@@ -5,7 +11,7 @@ services:
     environment:
       POSTGRES_DB: restaurant
       POSTGRES_USER: restaurant
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copiez .env.example vers .env et renseignez les valeurs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant - copiez .env.example vers .env}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -30,8 +36,37 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-Indian/Antananarivo}
       TAX_RATE: ${TAX_RATE:-0}
       MONEY_SCALE: ${MONEY_SCALE:-0}
+      # La JVM s'adapte à la mémoire du serveur sans la saturer.
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
+
+  frontend:
+    build:
+      context: ${FRONTEND_DIR:-../frontend}
+      args:
+        VITE_CURRENCY: ${CURRENCY:-MGA}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: http://backend:8080
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN manquant (ex. app.mon-restaurant.com)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
 
 volumes:
   db-data:
+  caddy-data:
+  caddy-config:

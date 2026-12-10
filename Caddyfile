@@ -1,0 +1,14 @@
+# Caddy obtient et renouvelle seul le certificat HTTPS (Let's Encrypt) pour le domaine donné dans .env.
+# DOMAIN=:80 permet un test en HTTP simple, sans certificat (par exemple avec l'adresse IP du serveur).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy frontend:80
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

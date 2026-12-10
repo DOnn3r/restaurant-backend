@@ -1,4 +1,4 @@
 .env
-target
-.idea
-*.iml
+backups/
+.idea/
+target/
