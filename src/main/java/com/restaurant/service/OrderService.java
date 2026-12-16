@@ -278,7 +278,7 @@ public class OrderService {
         if (item.getOrder().getStatus() != CustomerOrder.Status.OPEN) throw Http.conflict("Commande clôturée");
         Role role = current.get().getRole();
         boolean serving = status == OrderItem.Status.SERVED;
-        boolean allowed = role == Role.ADMIN || (serving ? role == Role.SERVEUR : role == Role.CUISINIER);
+        boolean allowed = role == Role.ADMIN || (serving ? role.peutServir() : role.peutCuisiner());
         if (!allowed) throw Http.forbidden("Action non autorisée pour votre rôle");
         item.setStatus(status);
         return toItemView(item);

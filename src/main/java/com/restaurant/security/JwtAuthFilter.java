@@ -1,6 +1,7 @@
 package com.restaurant.security;
 
 import com.restaurant.domain.AppUser;
+import com.restaurant.domain.Role;
 import com.restaurant.repo.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -12,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Lit le jeton Bearer, puis recharge l'utilisateur en base : un compte désactivé perd l'accès immédiatement. */
@@ -25,6 +27,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         this.users = users;
     }
 
+    private static List<SimpleGrantedAuthority> authorities(Role role) {
+        var list = new ArrayList<SimpleGrantedAuthority>();
+        list.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+        if (role == Role.SERVEUR_CUISINIER) {
+            list.add(new SimpleGrantedAuthority("ROLE_SERVEUR"));
+            list.add(new SimpleGrantedAuthority("ROLE_CUISINIER"));
+        }
+        return list;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -36,7 +48,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 if (user != null && user.isActive()) {
                     var auth = new UsernamePasswordAuthenticationToken(
                             user.getUsername(), null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));
+                            authorities(user.getRole()));
                     SecurityContextHolder.getContext().setAuthentication(auth);
                 }
             } catch (Exception ignored) {
