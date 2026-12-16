@@ -1,5 +1,8 @@
 server:
   port: 8080
+  # L'application est derrière Caddy puis Nginx : on lit l'adresse réelle du client dans X-Forwarded-For
+  # (Tomcat ne fait confiance qu'aux proxys du réseau interne), ce qui sert à limiter les essais de connexion.
+  forward-headers-strategy: native
 
 spring:
   application:
@@ -35,3 +38,9 @@ app:
   admin:
     username: ${ADMIN_USERNAME}
     password: ${ADMIN_PASSWORD}
+  # Limite des essais de connexion (échecs par fenêtre). Voir LoginRateLimiter.
+  login-limit:
+    per-user-ip: ${LOGIN_LIMIT_PER_USER_IP:5}
+    per-user: ${LOGIN_LIMIT_PER_USER:15}
+    per-ip: ${LOGIN_LIMIT_PER_IP:100}
+    window-minutes: ${LOGIN_LIMIT_WINDOW_MINUTES:15}
