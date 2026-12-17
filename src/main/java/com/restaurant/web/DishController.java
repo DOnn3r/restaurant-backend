@@ -25,7 +25,11 @@ public class DishController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<DishView> list() {
-        return dishes.findAllByOrderByCategoryAscNameAsc().stream().map(DishView::of).toList();
+        var sold = new java.util.HashMap<Long, Long>();
+        dishes.soldQuantities().forEach(r -> sold.put(((Number) r[0]).longValue(), ((Number) r[1]).longValue()));
+        // Meilleures ventes d'abord ; le filtre par catégorie de l'écran conserve cet ordre.
+        return dishes.findAllByOrderByCategoryAscNameAsc().stream()
+                .sorted(java.util.Comparator.comparingLong((com.restaurant.domain.Dish d) -> sold.getOrDefault(d.getId(), 0L)).reversed()).map(DishView::of).toList();
     }
 
     @PostMapping

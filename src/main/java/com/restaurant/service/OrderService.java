@@ -29,6 +29,7 @@ public class OrderService {
     private final DishRepository dishes;
     private final OrderItemRepository items;
     private final CurrentUser current;
+    private final PushService push;
 
     @org.springframework.beans.factory.annotation.Value("${app.timezone}")
     private String timezone;
@@ -133,6 +134,7 @@ public class OrderService {
             it.setQuantity(r.quantity());
             it.setNote(r.note() == null || r.note().isBlank() ? null : r.note().trim());
             order.getItems().add(it);
+            if (KitchenRules.goesToKitchen(d)) push.notifyKitchenAfterCommit();
         }
     }
 
