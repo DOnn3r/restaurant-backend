@@ -24,7 +24,7 @@ public class CashController {
     private static final ZoneId ZONE = ZoneId.of("Indian/Antananarivo");
     private final JdbcTemplate jdbc;
 
-    public record CloseRequest(LocalDate date, BigDecimal opening, BigDecimal counted, String motive) {}
+    public record CloseRequest(LocalDate date, BigDecimal opening, BigDecimal counted, BigDecimal keep, String motive) {}
 
     @GetMapping("/summary")
     public Map<String, Object> summary(@RequestParam(required = false) LocalDate date) {
@@ -35,9 +35,9 @@ public class CashController {
                 SELECT COALESCE(SUM(p.amount), 0) AS total, COUNT(DISTINCT p.order_id) AS orders
                 FROM order_payments p JOIN customer_orders o ON o.id = p.order_id
                 WHERE o.status = 'PAID' AND p.method = 'CASH' AND o.paid_at >= ? AND o.paid_at < ?""", from, to);
-        var expenses = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date = ? AND paid_from_cash", BigDecimal.class, day);
+        var expenses = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date = ?", BigDecimal.class, day);
         var closed = jdbc.queryForList("SELECT opening_float FROM cash_closures WHERE day = ?", BigDecimal.class, day);
-        var previous = jdbc.queryForList("SELECT counted FROM cash_closures WHERE day < ? ORDER BY day DESC LIMIT 1", BigDecimal.class, day);
+        var previous = jdbc.queryForList("SELECT COALESCE(kept_float, counted) FROM cash_closures WHERE day < ? ORDER BY day DESC LIMIT 1", BigDecimal.class, day);
         var opening = !closed.isEmpty() ? closed.get(0) : previous.isEmpty() ? BigDecimal.ZERO : previous.get(0);
         var cashSales = (BigDecimal) sales.get("total");
         return Map.of("date", day.toString(), "opening", opening, "cashSales", cashSales,
@@ -54,18 +54,21 @@ public class CashController {
         var expected = r.opening().add(cashSales).subtract(expenses);
         if (r.counted().signum() < 0 || r.opening().signum() < 0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Montant invalide");
+        var keep = r.keep() == null ? r.counted() : r.keep();
+        if (keep.signum() < 0 || keep.compareTo(r.counted()) > 0)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le fond laissé pour demain ne peut pas dépasser l'argent compté");
         boolean gap = r.counted().compareTo(expected) != 0;
         if (gap && (r.motive() == null || r.motive().isBlank()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expliquez l'écart avant de valider");
         jdbc.update("""
-                INSERT INTO cash_closures (day, opening_float, cash_sales, expenses, expected, counted, motive, closed_by, closed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())""",
-                r.date(), r.opening(), cashSales, expenses, expected, r.counted(),
+                INSERT INTO cash_closures (day, opening_float, cash_sales, expenses, expected, counted, kept_float, motive, closed_by, closed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                r.date(), r.opening(), cashSales, expenses, expected, r.counted(), keep,
                 r.motive() == null || r.motive().isBlank() ? null : r.motive().trim(), auth.getName());
     }
 
     @GetMapping("/history")
     public List<Map<String, Object>> history() {
-        return jdbc.queryForList("SELECT day, expected, counted, closed_by AS \"closedBy\", motive FROM cash_closures ORDER BY day DESC LIMIT 14");
+        return jdbc.queryForList("SELECT day, opening_float AS "opening", expected, counted, COALESCE(kept_float, counted) AS "kept", closed_by AS \"closedBy\", motive FROM cash_closures ORDER BY day DESC LIMIT 14");
     }
 }

@@ -53,7 +53,7 @@ public class OrderService {
     public static OrderItemView toItemView(OrderItem i) {
         return new OrderItemView(i.getId(), i.getDish() == null ? null : i.getDish().getId(), i.getDishName(),
                 i.getUnitPrice(), i.getQuantity(), i.getNote(), i.getStatus(), i.getCreatedAt(), i.lineTotal(),
-                i.getDish() != null && KitchenRules.goesToKitchen(i.getDish()));
+                i.getDish() == null || KitchenRules.goesToKitchen(i.getDish()));
     }
 
     public static OrderView toView(CustomerOrder o) {
@@ -91,10 +91,9 @@ public class OrderService {
     }
 
     private TableView toTableView(DiningTable t, CustomerOrder o) {
-        if (o == null) return new TableView(t.getId(), t.getLabel(), t.getSeats(), false, null, BigDecimal.ZERO, 0, null, null, null);
+        if (o == null) return new TableView(t.getId(), t.getLabel(), t.getSeats(), false, null, BigDecimal.ZERO, 0);
         long ready = o.getItems().stream().filter(i -> i.getStatus() == OrderItem.Status.READY).count();
-        return new TableView(t.getId(), t.getLabel(), t.getSeats(), true, o.getId(), o.total(), ready,
-                o.getServer().getId(), o.getServer().getFullName(), o.getCreatedAt());
+        return new TableView(t.getId(), t.getLabel(), t.getSeats(), true, o.getId(), o.total(), ready);
     }
 
     @Transactional(readOnly = true)
@@ -135,18 +134,52 @@ public class OrderService {
             it.setUnitPrice(d.getPrice());
             it.setQuantity(r.quantity());
             it.setNote(r.note() == null || r.note().isBlank() ? null : r.note().trim());
+            // Un plat qui ne passe pas par la cuisine (nems, sambos…) est tout de suite « à servir ».
+            boolean kitchen = KitchenRules.goesToKitchen(d);
+            if (!kitchen) it.setStatus(OrderItem.Status.READY);
             order.getItems().add(it);
-            if (KitchenRules.goesToKitchen(d)) push.notifyKitchenAfterCommit();
+            if (kitchen) push.notifyKitchenAfterCommit();
         }
+    }
+
+    private static OrderItem findItem(CustomerOrder order, Long itemId) {
+        return order.getItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
+                .orElseThrow(() -> Http.notFound("Ligne introuvable"));
+    }
+
+    /**
+     * Le serveur peut changer un plat tant que la cuisine ne l'a pas lancé (en attente), ou tant qu'il n'est pas servi
+     * s'il ne passe pas par la cuisine. L'admin peut toujours, sauf sur un plat déjà servi.
+     */
+    private boolean editable(OrderItem item, boolean admin) {
+        if (item.getStatus() == OrderItem.Status.SERVED) return false;
+        if (admin) return true;
+        boolean kitchen = item.getDish() == null || KitchenRules.goesToKitchen(item.getDish());
+        return kitchen ? item.getStatus() == OrderItem.Status.PENDING : true;
+    }
+
+    /** Change la quantité et/ou la précision d'une ligne déjà envoyée. */
+    public OrderView updateItem(Long orderId, Long itemId, UpdateItemRequest req) {
+        CustomerOrder order = loadOpen(orderId);
+        OrderItem item = findItem(order, itemId);
+        boolean admin = current.get().getRole() == Role.ADMIN;
+        if (!editable(item, admin)) {
+            throw Http.conflict("Ce plat est déjà en préparation ou servi : prévenez la cuisine ou un admin");
+        }
+        if (req.quantity() != null) item.setQuantity(req.quantity());
+        if (req.note() != null) item.setNote(req.note().isBlank() ? null : req.note().trim());
+        boolean kitchen = item.getDish() == null || KitchenRules.goesToKitchen(item.getDish());
+        // La cuisine voit le changement au prochain rafraîchissement ; on la prévient aussi par notification.
+        if (kitchen) push.notifyKitchenAfterCommit();
+        return toView(orders.saveAndFlush(order));
     }
 
     /** Un plat ne peut être retiré que tant que la cuisine ne l'a pas lancé (sauf admin). */
     public OrderView removeItem(Long orderId, Long itemId) {
         CustomerOrder order = loadOpen(orderId);
-        OrderItem item = order.getItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
-                .orElseThrow(() -> Http.notFound("Ligne introuvable"));
+        OrderItem item = findItem(order, itemId);
         boolean admin = current.get().getRole() == Role.ADMIN;
-        if (!admin && item.getStatus() != OrderItem.Status.PENDING) {
+        if (!editable(item, admin)) {
             throw Http.conflict("Ce plat est déjà en préparation : demandez à un admin de l'annuler");
         }
         order.getItems().remove(item);
@@ -157,7 +190,8 @@ public class OrderService {
     public OrderView cancel(Long orderId) {
         CustomerOrder order = loadOpen(orderId);
         boolean admin = current.get().getRole() == Role.ADMIN;
-        boolean started = order.getItems().stream().anyMatch(i -> i.getStatus() != OrderItem.Status.PENDING);
+        boolean started = order.getItems().stream().anyMatch(i -> i.getStatus() != OrderItem.Status.PENDING
+                && (i.getDish() == null || KitchenRules.goesToKitchen(i.getDish())));
         if (started && !admin) throw Http.conflict("La cuisine a déjà commencé : seul un admin peut annuler");
         order.setStatus(CustomerOrder.Status.CANCELLED);
         return toView(orders.saveAndFlush(order));
@@ -284,12 +318,6 @@ public class OrderService {
         boolean serving = status == OrderItem.Status.SERVED;
         boolean allowed = role == Role.ADMIN || (serving ? role.peutServir() : role.peutCuisiner());
         if (!allowed) throw Http.forbidden("Action non autorisée pour votre rôle");
-        if (item.getStatus() == OrderItem.Status.SERVED) throw Http.conflict("Ce plat est déjà servi");
-        // Un plat de cuisine ne se sert qu'une fois « prêt » ; nems et sambos (sans cuisine) se servent directement.
-        boolean kitchenItem = item.getDish() != null && KitchenRules.goesToKitchen(item.getDish());
-        if (serving && kitchenItem && item.getStatus() != OrderItem.Status.READY && role != Role.ADMIN) {
-            throw Http.conflict("Ce plat n'est pas encore prêt : attendez que la cuisine l'envoie");
-        }
         item.setStatus(status);
         return toItemView(item);
     }

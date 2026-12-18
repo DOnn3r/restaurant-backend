@@ -38,6 +38,13 @@ public class OrderController {
         return service.addItems(id, req);
     }
 
+    @PatchMapping("/{id}/items/{itemId}")
+    @PreAuthorize("hasAnyRole('SERVEUR','ADMIN')")
+    public OrderView updateItem(@PathVariable Long id, @PathVariable Long itemId,
+                                @Valid @RequestBody UpdateItemRequest req) {
+        return service.updateItem(id, itemId, req);
+    }
+
     @DeleteMapping("/{id}/items/{itemId}")
     @PreAuthorize("hasAnyRole('SERVEUR','ADMIN')")
     public OrderView removeItem(@PathVariable Long id, @PathVariable Long itemId) {
