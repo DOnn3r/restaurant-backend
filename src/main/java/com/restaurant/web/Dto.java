@@ -4,6 +4,8 @@ import com.restaurant.domain.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
+import com.restaurant.service.KitchenRules;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -35,25 +37,28 @@ public final class Dto {
                               List<@NotBlank String> ingredients,
                               Boolean available) {}
     public record DishView(Long id, String name, String description, BigDecimal price, String category,
-                           List<String> ingredients, boolean available) {
+                           List<String> ingredients, boolean available, boolean kitchen) {
         public static DishView of(Dish d) {
             return new DishView(d.getId(), d.getName(), d.getDescription(), d.getPrice(), d.getCategory(),
-                    List.copyOf(d.getIngredients()), d.isAvailable());
+                    List.copyOf(d.getIngredients()), d.isAvailable(), KitchenRules.goesToKitchen(d));
         }
     }
 
     // ---- Tables
     public record TableRequest(@NotBlank @Size(max = 40) String label, @Min(1) @Max(100) int seats) {}
     public record TableBulkRequest(@Min(1) @Max(100) int count, @Min(1) @Max(100) int seats) {}
+    /** serverId / serverName / openedAt : null quand la table est libre. */
     public record TableView(Long id, String label, int seats, boolean occupied, Long orderId,
-                            BigDecimal total, long readyCount) {}
+                            BigDecimal total, long readyCount, Long serverId, String serverName, Instant openedAt) {}
 
     // ---- Commandes
     public record OrderItemRequest(@NotNull Long dishId, @Min(1) @Max(99) int quantity,
                                    @Size(max = 300) String note) {}
     public record OrderRequest(@NotEmpty @Valid List<OrderItemRequest> items) {}
     public record OrderItemView(Long id, Long dishId, String dishName, BigDecimal unitPrice, int quantity,
-                                String note, OrderItem.Status status, Instant createdAt, BigDecimal lineTotal) {}
+                                String note, OrderItem.Status status, Instant createdAt, BigDecimal lineTotal,
+                                boolean kitchen) {}
+    public record KitchenSummary(long sentToday) {}
     public record PaymentView(CustomerOrder.Payment method, BigDecimal amount) {}
     public record OrderView(Long id, Long tableId, String tableLabel, String serverName,
                             CustomerOrder.Status status, Instant createdAt, Instant paidAt,
@@ -85,10 +90,12 @@ public final class Dto {
     public record ExpenseRequest(@NotBlank @Size(max = 120) String label,
                                  @NotBlank @Size(max = 60) String category,
                                  @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) BigDecimal amount,
-                                 @NotNull LocalDate date) {}
-    public record ExpenseView(Long id, String label, String category, BigDecimal amount, LocalDate date) {
+                                 @NotNull LocalDate date,
+                                 Boolean paidFromCash) {}
+    public record ExpenseView(Long id, String label, String category, BigDecimal amount, LocalDate date,
+                              boolean paidFromCash) {
         public static ExpenseView of(Expense e) {
-            return new ExpenseView(e.getId(), e.getLabel(), e.getCategory(), e.getAmount(), e.getDate());
+            return new ExpenseView(e.getId(), e.getLabel(), e.getCategory(), e.getAmount(), e.getDate(), e.isPaidFromCash());
         }
     }
     public record DayStat(LocalDate date, BigDecimal revenue, BigDecimal expenses) {}
@@ -97,6 +104,7 @@ public final class Dto {
     public record CategoryStat(String category, BigDecimal amount) {}
     public record Stats(BigDecimal revenue, BigDecimal expenses, BigDecimal profit, long orders,
                         BigDecimal averageTicket, BigDecimal discounts, BigDecimal tips, BigDecimal tax,
+                        BigDecimal previousRevenue, BigDecimal previousExpenses, long previousOrders,
                         List<DayStat> days, List<DishStat> topDishes,
                         List<PaymentStat> payments, List<CategoryStat> expensesByCategory) {}
 }

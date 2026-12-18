@@ -26,4 +26,8 @@ public class Expense {
 
     @Column(nullable = false)
     private LocalDate date;
+
+    /** Payée avec l'argent du tiroir : seules ces dépenses réduisent l'attendu de la clôture de caisse. */
+    @Column(name = "paid_from_cash", nullable = false)
+    private boolean paidFromCash = false;
 }

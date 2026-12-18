@@ -35,6 +35,16 @@ public class StatsService {
      * Les encaissements par mode de paiement incluent les pourboires (c'est l'argent réellement reçu).
      */
     public Stats compute(LocalDate from, LocalDate to) {
+        Stats now = build(from, to);
+        // Période précédente de même durée, juste avant : sert aux « +9 % » du tableau de bord.
+        long length = ChronoUnit.DAYS.between(from, to) + 1;
+        Stats before = build(from.minusDays(length), from.minusDays(1));
+        return new Stats(now.revenue(), now.expenses(), now.profit(), now.orders(), now.averageTicket(),
+                now.discounts(), now.tips(), now.tax(), before.revenue(), before.expenses(), before.orders(),
+                now.days(), now.topDishes(), now.payments(), now.expensesByCategory());
+    }
+
+    private Stats build(LocalDate from, LocalDate to) {
         if (to.isBefore(from)) throw Http.bad("La date de fin précède la date de début");
         if (ChronoUnit.DAYS.between(from, to) > 366) throw Http.bad("Période limitée à 366 jours");
 
@@ -101,6 +111,6 @@ public class StatsService {
                 : revenue.divide(BigDecimal.valueOf(paid.size()), 2, RoundingMode.HALF_UP);
 
         return new Stats(revenue, totalExpenses, revenue.subtract(totalExpenses), paid.size(), avg,
-                discounts, tips, tax, days, top, payments, cats);
+                discounts, tips, tax, BigDecimal.ZERO, BigDecimal.ZERO, 0L, days, top, payments, cats);
     }
 }

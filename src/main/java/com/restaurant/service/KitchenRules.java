@@ -3,7 +3,10 @@ package com.restaurant.service;
 import com.restaurant.domain.Dish;
 import java.text.Normalizer;
 
-/** Seuls boissons, mine sao, soupes et snacks (hors nem et sambos) vont en cuisine. */
+/**
+ * Seuls vont en cuisine (et notifient la cuisine) : mine sao, soupes, snacks (hors nems et sambos)
+ * et boissons (hors jus naturels). Le reste est servi directement par la salle.
+ */
 public final class KitchenRules {
     private KitchenRules() {}
 
@@ -11,6 +14,8 @@ public final class KitchenRules {
         String name = plain(d.getName());
         String text = plain(d.getCategory()) + " " + name;
         if (name.matches(".*\\b(nems?|sambos?|samoussas?)\\b.*")) return false;
+        // Jus naturels : préparés au bar / servis directement (le nom ou la catégorie contient « jus » et « naturel »).
+        if (text.matches(".*\\bjus\\b.*\\bnaturel(le)?s?\\b.*") || text.matches(".*\\bnaturel(le)?s?\\b.*\\bjus\\b.*")) return false;
         return text.matches(".*\\b(boissons?|mine ?sao|misao|soupes?|snacks?)\\b.*");
     }
 

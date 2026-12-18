@@ -7,8 +7,12 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import org.springframework.format.annotation.DateTimeFormat;
 import java.util.*;
 
 /** Historique des ventes par catégorie puis par plat, du plus vendu au moins vendu. */
@@ -18,6 +22,9 @@ import java.util.*;
 @RequiredArgsConstructor
 public class SalesController {
     private final JdbcTemplate jdbc;
+
+    @org.springframework.beans.factory.annotation.Value("${app.timezone}")
+    private String timezone;
 
     public record Category(String name, long qty, BigDecimal revenue, int share, Integer deltaPct) {}
     public record Dish(String name, String category, long qty, BigDecimal revenue, BigDecimal price, long[] weekly) {}
@@ -29,13 +36,28 @@ public class SalesController {
             WHERE o.status = 'PAID' AND o.paid_at >= ? AND o.paid_at < ?""";
 
     @GetMapping("/stats")
-    public Stats stats(@RequestParam(defaultValue = "30") int days) {
-        days = Math.max(1, Math.min(days, 365));
-        var now = Instant.now();
-        var start = now.minus(days, ChronoUnit.DAYS);
-        var prevStart = start.minus(days, ChronoUnit.DAYS);
+    public Stats stats(@RequestParam(defaultValue = "30") int days,
+                       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        // Jours calendaires dans le fuseau du restaurant (comme le tableau de bord), ou plage choisie par l'admin.
+        var zone = ZoneId.of(timezone);
+        Instant start, end;
+        if (from != null && to != null) {
+            if (to.isBefore(from)) throw Http.bad("La date de fin précède la date de début");
+            if (ChronoUnit.DAYS.between(from, to) > 366) throw Http.bad("Période limitée à 366 jours");
+            start = from.atStartOfDay(zone).toInstant();
+            end = to.plusDays(1).atStartOfDay(zone).toInstant();
+        } else {
+            days = Math.max(1, Math.min(days, 365));
+            var today = LocalDate.now(zone);
+            start = today.minusDays(days - 1L).atStartOfDay(zone).toInstant();
+            end = today.plusDays(1).atStartOfDay(zone).toInstant();
+        }
+        var span = Duration.between(start, end);
+        var prevStart = start.minus(span);
+        var now = Instant.now(); // sert seulement à découper les 8 dernières semaines
         var cats = jdbc.query("SELECT COALESCE(d.category, 'Autres') AS c, SUM(i.quantity) AS q, SUM(i.unit_price * i.quantity) AS r " + BASE + " GROUP BY 1 ORDER BY r DESC",
-                (rs, n) -> new Object[]{rs.getString("c"), rs.getLong("q"), rs.getBigDecimal("r")}, Timestamp.from(start), Timestamp.from(now));
+                (rs, n) -> new Object[]{rs.getString("c"), rs.getLong("q"), rs.getBigDecimal("r")}, Timestamp.from(start), Timestamp.from(end));
         var prev = new HashMap<String, BigDecimal>();
         jdbc.query("SELECT COALESCE(d.category, 'Autres') AS c, SUM(i.unit_price * i.quantity) AS r " + BASE + " GROUP BY 1",
                 rs -> { prev.put(rs.getString("c"), rs.getBigDecimal("r")); }, Timestamp.from(prevStart), Timestamp.from(start));
@@ -54,10 +76,11 @@ public class SalesController {
         var weekStart = now.minus(56, ChronoUnit.DAYS);
         jdbc.query("SELECT i.dish_name AS n, FLOOR(EXTRACT(EPOCH FROM (? - o.paid_at)) / 604800)::int AS w, SUM(i.quantity) AS q " + BASE + " GROUP BY 1, 2",
                 rs -> { int w = rs.getInt("w"); if (w >= 0 && w < 8) weekly.computeIfAbsent(rs.getString("n"), k -> new long[8])[7 - w] = rs.getLong("q"); },
-                Timestamp.from(now), Timestamp.from(weekStart), Timestamp.from(now));
+                Timestamp.from(now), Timestamp.from(weekStart), Timestamp.from(end));
         var dishes = jdbc.query("SELECT i.dish_name AS n, COALESCE(d.category, 'Autres') AS c, SUM(i.quantity) AS q, SUM(i.unit_price * i.quantity) AS r, MAX(i.unit_price) AS p " + BASE + " GROUP BY 1, 2 ORDER BY q DESC",
                 (rs, n) -> new Dish(rs.getString("n"), rs.getString("c"), rs.getLong("q"), rs.getBigDecimal("r"), rs.getBigDecimal("p"),
-                        weekly.getOrDefault(rs.getString("n"), new long[8])), Timestamp.from(start), Timestamp.from(now));
-        return new Stats(start.toString(), now.toString(), totalQty, total, categories, dishes);
+                        weekly.getOrDefault(rs.getString("n"), new long[8])), Timestamp.from(start), Timestamp.from(end));
+        return new Stats(start.atZone(zone).toLocalDate().toString(), end.minusSeconds(1).atZone(zone).toLocalDate().toString(),
+                totalQty, total, categories, dishes);
     }
 }

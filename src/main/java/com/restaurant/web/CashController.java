@@ -35,7 +35,7 @@ public class CashController {
                 SELECT COALESCE(SUM(p.amount), 0) AS total, COUNT(DISTINCT p.order_id) AS orders
                 FROM order_payments p JOIN customer_orders o ON o.id = p.order_id
                 WHERE o.status = 'PAID' AND p.method = 'CASH' AND o.paid_at >= ? AND o.paid_at < ?""", from, to);
-        var expenses = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date = ?", BigDecimal.class, day);
+        var expenses = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date = ? AND paid_from_cash", BigDecimal.class, day);
         var closed = jdbc.queryForList("SELECT opening_float FROM cash_closures WHERE day = ?", BigDecimal.class, day);
         var previous = jdbc.queryForList("SELECT counted FROM cash_closures WHERE day < ? ORDER BY day DESC LIMIT 1", BigDecimal.class, day);
         var opening = !closed.isEmpty() ? closed.get(0) : previous.isEmpty() ? BigDecimal.ZERO : previous.get(0);

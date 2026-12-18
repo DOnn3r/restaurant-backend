@@ -52,7 +52,8 @@ public class OrderService {
 
     public static OrderItemView toItemView(OrderItem i) {
         return new OrderItemView(i.getId(), i.getDish() == null ? null : i.getDish().getId(), i.getDishName(),
-                i.getUnitPrice(), i.getQuantity(), i.getNote(), i.getStatus(), i.getCreatedAt(), i.lineTotal());
+                i.getUnitPrice(), i.getQuantity(), i.getNote(), i.getStatus(), i.getCreatedAt(), i.lineTotal(),
+                i.getDish() != null && KitchenRules.goesToKitchen(i.getDish()));
     }
 
     public static OrderView toView(CustomerOrder o) {
@@ -90,9 +91,10 @@ public class OrderService {
     }
 
     private TableView toTableView(DiningTable t, CustomerOrder o) {
-        if (o == null) return new TableView(t.getId(), t.getLabel(), t.getSeats(), false, null, BigDecimal.ZERO, 0);
+        if (o == null) return new TableView(t.getId(), t.getLabel(), t.getSeats(), false, null, BigDecimal.ZERO, 0, null, null, null);
         long ready = o.getItems().stream().filter(i -> i.getStatus() == OrderItem.Status.READY).count();
-        return new TableView(t.getId(), t.getLabel(), t.getSeats(), true, o.getId(), o.total(), ready);
+        return new TableView(t.getId(), t.getLabel(), t.getSeats(), true, o.getId(), o.total(), ready,
+                o.getServer().getId(), o.getServer().getFullName(), o.getCreatedAt());
     }
 
     @Transactional(readOnly = true)
@@ -282,6 +284,12 @@ public class OrderService {
         boolean serving = status == OrderItem.Status.SERVED;
         boolean allowed = role == Role.ADMIN || (serving ? role.peutServir() : role.peutCuisiner());
         if (!allowed) throw Http.forbidden("Action non autorisée pour votre rôle");
+        if (item.getStatus() == OrderItem.Status.SERVED) throw Http.conflict("Ce plat est déjà servi");
+        // Un plat de cuisine ne se sert qu'une fois « prêt » ; nems et sambos (sans cuisine) se servent directement.
+        boolean kitchenItem = item.getDish() != null && KitchenRules.goesToKitchen(item.getDish());
+        if (serving && kitchenItem && item.getStatus() != OrderItem.Status.READY && role != Role.ADMIN) {
+            throw Http.conflict("Ce plat n'est pas encore prêt : attendez que la cuisine l'envoie");
+        }
         item.setStatus(status);
         return toItemView(item);
     }

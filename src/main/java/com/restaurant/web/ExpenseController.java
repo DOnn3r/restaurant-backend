@@ -50,6 +50,7 @@ public class ExpenseController {
         e.setCategory(r.category().trim());
         e.setAmount(r.amount());
         e.setDate(r.date());
+        if (r.paidFromCash() != null) e.setPaidFromCash(r.paidFromCash());
         return e;
     }
 }
