@@ -78,6 +78,8 @@ public final class Dto {
     public record PayRequest(@Valid DiscountRequest discount,
                              @DecimalMin("0.00") @Digits(integer = 8, fraction = 2) BigDecimal tip,
                              List<@Valid PaymentLine> payments) {}
+    /** Plats envoyés à la salle aujourd'hui, affichés en cuisine. */
+    public record KitchenSummary(long sentToday) {}
     public record StatusRequest(@NotNull OrderItem.Status status) {}
 
     // ---- Cuisine
