@@ -90,10 +90,12 @@ public final class Dto {
     public record ExpenseRequest(@NotBlank @Size(max = 120) String label,
                                  @NotBlank @Size(max = 60) String category,
                                  @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) BigDecimal amount,
-                                 @NotNull LocalDate date) {}
-    public record ExpenseView(Long id, String label, String category, BigDecimal amount, LocalDate date) {
+                                 @NotNull LocalDate date,
+                                 /** Facultatif : absent = on ne change pas la valeur actuelle. */
+                                 Boolean paidFromCash) {}
+    public record ExpenseView(Long id, String label, String category, BigDecimal amount, LocalDate date, boolean paidFromCash) {
         public static ExpenseView of(Expense e) {
-            return new ExpenseView(e.getId(), e.getLabel(), e.getCategory(), e.getAmount(), e.getDate());
+            return new ExpenseView(e.getId(), e.getLabel(), e.getCategory(), e.getAmount(), e.getDate(), e.isPaidFromCash());
         }
     }
     public record DayStat(LocalDate date, BigDecimal revenue, BigDecimal expenses) {}
@@ -102,6 +104,7 @@ public final class Dto {
     public record CategoryStat(String category, BigDecimal amount) {}
     public record Stats(BigDecimal revenue, BigDecimal expenses, BigDecimal profit, long orders,
                         BigDecimal averageTicket, BigDecimal discounts, BigDecimal tips, BigDecimal tax,
+                        BigDecimal previousRevenue, BigDecimal previousExpenses, long previousOrders,
                         List<DayStat> days, List<DishStat> topDishes,
                         List<PaymentStat> payments, List<CategoryStat> expensesByCategory) {}
 }
