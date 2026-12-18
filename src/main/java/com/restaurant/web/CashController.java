@@ -69,6 +69,10 @@ public class CashController {
 
     @GetMapping("/history")
     public List<Map<String, Object>> history() {
-        return jdbc.queryForList("SELECT day, opening_float AS "opening", expected, counted, COALESCE(kept_float, counted) AS "kept", closed_by AS \"closedBy\", motive FROM cash_closures ORDER BY day DESC LIMIT 14");
+        return jdbc.queryForList("""
+            SELECT day, opening_float AS "opening", expected, counted,
+                   COALESCE(kept_float, counted) AS "kept",
+                   closed_by AS "closedBy", motive
+            FROM cash_closures ORDER BY day DESC LIMIT 14""");
     }
 }
