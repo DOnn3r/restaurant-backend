@@ -46,7 +46,8 @@ public final class Dto {
     public record TableRequest(@NotBlank @Size(max = 40) String label, @Min(1) @Max(100) int seats) {}
     public record TableBulkRequest(@Min(1) @Max(100) int count, @Min(1) @Max(100) int seats) {}
     public record TableView(Long id, String label, int seats, boolean occupied, Long orderId,
-                            BigDecimal total, long readyCount) {}
+                            BigDecimal total, long readyCount,
+                            String serverName, Instant openedAt, long cookingCount) {}
 
     // ---- Commandes
     public record OrderItemRequest(@NotNull Long dishId, @Min(1) @Max(99) int quantity,
@@ -92,10 +93,12 @@ public final class Dto {
                                  @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) BigDecimal amount,
                                  @NotNull LocalDate date,
                                  /** Facultatif : absent = on ne change pas la valeur actuelle. */
-                                 Boolean paidFromCash) {}
-    public record ExpenseView(Long id, String label, String category, BigDecimal amount, LocalDate date, boolean paidFromCash) {
+                                 Boolean paidFromCash,
+                                 /** Facultatif : prise sur le reste de la veille (fond de caisse). */
+                                 Boolean fromFloat) {}
+    public record ExpenseView(Long id, String label, String category, BigDecimal amount, LocalDate date, boolean paidFromCash, boolean fromFloat) {
         public static ExpenseView of(Expense e) {
-            return new ExpenseView(e.getId(), e.getLabel(), e.getCategory(), e.getAmount(), e.getDate(), e.isPaidFromCash());
+            return new ExpenseView(e.getId(), e.getLabel(), e.getCategory(), e.getAmount(), e.getDate(), e.isPaidFromCash(), e.isFromFloat());
         }
     }
     public record DayStat(LocalDate date, BigDecimal revenue, BigDecimal expenses) {}

@@ -51,6 +51,8 @@ public class ExpenseController {
         e.setAmount(r.amount());
         e.setDate(r.date());
         if (r.paidFromCash() != null) e.setPaidFromCash(r.paidFromCash());
+        if (r.fromFloat() != null) e.setFromFloat(r.fromFloat());
+        if (!e.isPaidFromCash()) e.setFromFloat(false);
         return e;
     }
 }

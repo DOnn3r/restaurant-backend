@@ -30,4 +30,8 @@ public class Expense {
     /** Payée avec l'argent du tiroir : seules ces dépenses réduisent l'attendu de la clôture de caisse. */
     @Column(name = "paid_from_cash", nullable = false)
     private boolean paidFromCash = false;
+
+    /** Prise sur le reste de la veille (fond de caisse) plutôt que sur les ventes du jour. Sans effet si paidFromCash = false. */
+    @Column(name = "from_float", nullable = false)
+    private boolean fromFloat = false;
 }

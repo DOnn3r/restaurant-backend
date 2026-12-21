@@ -91,9 +91,12 @@ public class OrderService {
     }
 
     private TableView toTableView(DiningTable t, CustomerOrder o) {
-        if (o == null) return new TableView(t.getId(), t.getLabel(), t.getSeats(), false, null, BigDecimal.ZERO, 0);
+        if (o == null) return new TableView(t.getId(), t.getLabel(), t.getSeats(), false, null, BigDecimal.ZERO, 0, null, null, 0);
         long ready = o.getItems().stream().filter(i -> i.getStatus() == OrderItem.Status.READY).count();
-        return new TableView(t.getId(), t.getLabel(), t.getSeats(), true, o.getId(), o.total(), ready);
+        long cooking = o.getItems().stream()
+                .filter(i -> i.getStatus() == OrderItem.Status.PENDING || i.getStatus() == OrderItem.Status.PREPARING).count();
+        return new TableView(t.getId(), t.getLabel(), t.getSeats(), true, o.getId(), o.total(), ready,
+                o.getServer().getFullName(), o.getCreatedAt(), cooking);
     }
 
     @Transactional(readOnly = true)
